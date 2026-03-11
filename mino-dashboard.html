@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MINO · Artist Productivity</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #080c10;
+    --surface:  #0e1520;
+    --border:   #1a2535;
+    --muted:    #3a4d63;
+    --text:     #c8d8e8;
+    --bright:   #eaf2ff;
+    --green:    #22e698;
+    --orange:   #ff7043;
+    --blue:     #4da8ff;
+    --accent:   #7c6aff;
+
+    --c0: #818cf8; /* Lucas    */
+    --c1: #fbbf24; /* Luiz     */
+    --c2: #34d399; /* Javiera  */
+    --c3: #fb923c; /* Alexandre*/
+    --c4: #f472b6; /* Cauã     */
+    --c5: #4ade80; /* Rafael   */
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── grid bg ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(77,168,255,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(77,168,255,.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .wrap {
+    position: relative; z-index: 1;
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  /* ── header ── */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 48px;
+    flex-wrap: wrap;
+  }
+
+  .logo { font-size: 11px; font-family: 'DM Mono', monospace; color: var(--muted); letter-spacing: .15em; text-transform: uppercase; margin-bottom: 10px; }
+  h1 { font-size: clamp(28px,4vw,42px); font-weight: 800; color: var(--bright); line-height: 1.1; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+
+  .header-meta { text-align: right; }
+  .header-meta .timestamp { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(34,230,152,.08); border: 1px solid rgba(34,230,152,.2);
+    border-radius: 20px; padding: 5px 12px;
+    font-family: 'DM Mono', monospace; font-size: 11px; color: var(--green);
+  }
+  .status-badge::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── api setup banner ── */
+  #setup-banner {
+    background: linear-gradient(135deg, rgba(124,106,255,.12), rgba(77,168,255,.08));
+    border: 1px solid rgba(124,106,255,.3);
+    border-radius: 12px;
+    padding: 20px 24px;
+    margin-bottom: 32px;
+    display: none;
+  }
+  #setup-banner h3 { color: var(--accent); font-size: 14px; margin-bottom: 8px; }
+  #setup-banner p { font-size: 13px; color: var(--text); line-height: 1.6; margin-bottom: 12px; }
+  .api-input-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .api-input-row input {
+    flex: 1; min-width: 280px;
+    background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px;
+    color: var(--bright); font-family: 'DM Mono', monospace; font-size: 13px;
+    outline: none;
+  }
+  .api-input-row input:focus { border-color: var(--accent); }
+  .btn {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 20px; font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: opacity .2s;
+  }
+  .btn:hover { opacity: .85; }
+
+  /* ── loading / error ── */
+  #loading { text-align: center; padding: 80px 0; }
+  .spinner {
+    width: 40px; height: 40px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 1s linear infinite; margin: 0 auto 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading p { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--muted); }
+
+  #error-msg { display: none; background: rgba(255,112,67,.08); border: 1px solid rgba(255,112,67,.2); border-radius: 10px; padding: 16px 20px; color: var(--orange); font-size: 13px; margin-bottom: 24px; }
+
+  /* ── dashboard ── */
+  #dashboard { display: none; }
+
+  /* ── KPI cards ── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 500px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 14px;
+    border-top: 3px solid var(--c);
+    position: relative;
+    overflow: hidden;
+    transition: transform .2s;
+  }
+  .kpi:hover { transform: translateY(-2px); }
+  .kpi::after {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    background: radial-gradient(circle at top left, rgba(255,255,255,.03), transparent 60%);
+    pointer-events: none;
+  }
+  .kpi-label { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; margin-bottom: 6px; }
+  .kpi-name { font-size: 13px; font-weight: 700; color: var(--bright); margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi-avg { font-size: 32px; font-weight: 800; line-height: 1; margin-bottom: 2px; }
+  .kpi-sub { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--muted); }
+  .kpi-total { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--text); margin-top: 8px; }
+  .on-target { color: var(--green); }
+  .off-target { color: var(--orange); }
+
+  /* ── chart card ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+  }
+  .card-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+  .card-title { font-size: 14px; font-weight: 700; color: var(--bright); letter-spacing: -.01em; }
+  .card-meta { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); }
+  .chart-wrap { position: relative; height: 300px; }
+
+  /* target zone legend */
+  .legend-pills { display: flex; gap: 16px; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); }
+  .pill-line { width: 20px; height: 2px; border-radius: 1px; }
+  .pill-dash { width: 20px; height: 2px; border-radius: 1px; background: repeating-linear-gradient(90deg, #22e698 0,#22e698 4px,transparent 4px,transparent 8px); }
+
+  /* ── table ── */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th {
+    font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted); font-weight: 500; padding: 0 6px 10px; text-align: center;
+  }
+  th:first-child { text-align: left; padding-left: 0; }
+  td { padding: 8px 6px; text-align: center; border-radius: 4px; transition: background .15s; }
+  td:first-child { text-align: left; padding-left: 0; }
+  tr:hover td { background: rgba(255,255,255,.02); }
+  .artist-cell { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; color: var(--bright); white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .cell-ok    { background: rgba(34,230,152,.1) !important; color: var(--green) !important; font-weight: 700; }
+  .cell-low   { background: rgba(255,112,67,.08) !important; color: var(--orange) !important; }
+  .cell-zero  { color: var(--muted); }
+  .cell-future{ color: var(--border); }
+  .total-cell { font-weight: 700; color: var(--bright); }
+  .avg-ok     { font-weight: 800; color: var(--green); }
+  .avg-low    { font-weight: 800; color: var(--orange); }
+
+  /* ── footer ── */
+  footer {
+    margin-top: 48px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    border-top: 1px solid var(--border); padding-top: 20px;
+    font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted);
+  }
+  .refresh-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 6px 14px; font-family: 'DM Mono', monospace;
+    font-size: 11px; cursor: pointer; transition: border-color .2s, color .2s;
+  }
+  .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div>
+      <div class="logo">MINO · Production Intelligence</div>
+      <h1>Artist<br><span>Productivity</span> 2026</h1>
+    </div>
+    <div class="header-meta">
+      <div class="timestamp" id="ts">—</div>
+      <div class="status-badge" id="status-badge">Live · ClickUp</div>
+    </div>
+  </header>
+
+  <!-- Setup banner (shown if no API key) -->
+  <div id="setup-banner">
+    <h3>⚙️ Configuração necessária</h3>
+    <p>Insere a tua ClickUp API Key para carregar os dados em tempo real.<br>
+       Podes encontrá-la em <strong>ClickUp → Settings → Apps → API Token</strong>.</p>
+    <div class="api-input-row">
+      <input type="password" id="api-key-input" placeholder="pk_xxxxxxxxxxxxxxxxxxxxxxxxxx" />
+      <button class="btn" onclick="saveKeyAndLoad()">Carregar Dashboard</button>
+    </div>
+    <p style="margin-top:10px;font-size:11px;color:var(--muted);">A chave é guardada apenas no teu browser (localStorage). Nunca é enviada para servidores externos.</p>
+  </div>
+
+  <!-- Error -->
+  <div id="error-msg"></div>
+
+  <!-- Loading -->
+  <div id="loading">
+    <div class="spinner"></div>
+    <p>A carregar dados do ClickUp…</p>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dashboard">
+
+    <!-- KPI cards -->
+    <div class="kpi-grid" id="kpi-grid"></div>
+
+    <!-- Line chart -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Imagens Completas por Mês</div>
+          <div class="card-meta">Tasks com status "complete" · 2026</div>
+        </div>
+        <div class="legend-pills">
+          <span class="pill"><span class="pill-dash"></span> Meta mín (5)</span>
+          <span class="pill"><span class="pill-line" style="background:var(--blue)"></span> Meta máx (6)</span>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="lineChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Detalhe Mensal por Artista</div>
+        <div class="card-meta">Verde ≥ 5/mês · Laranja &lt; 5/mês</div>
+      </div>
+      <div class="table-wrap">
+        <table id="detail-table"></table>
+      </div>
+    </div>
+
+  </div><!-- /dashboard -->
+
+  <footer>
+    <span id="footer-info">Fonte: ClickUp API · Workspace MINO</span>
+    <button class="refresh-btn" onclick="loadDashboard()">↻ Actualizar</button>
+  </footer>
+
+</div><!-- /wrap -->
+
+<script>
+// ─────────────────────────────────────────────
+// CONFIG — edit these if needed
+// ─────────────────────────────────────────────
+const WORKSPACE_ID = '90151151727';
+
+const ARTISTS = [
+  { id: 106606553, name: 'Lucas Clementino', short: 'Lucas',     color: '#818cf8' },
+  { id: 94729049,  name: 'Luiz Correa',      short: 'Luiz',      color: '#fbbf24' },
+  { id: 200584728, name: 'Javiera Alvarez',  short: 'Javiera',   color: '#34d399' },
+  { id: 200594036, name: 'Alexandre Victor', short: 'Alexandre', color: '#fb923c' },
+  { id: 94793283,  name: 'Cauã Anderson',    short: 'Cauã',      color: '#f472b6' },
+  { id: 94793282,  name: 'Rafael Seiji',     short: 'Rafael',    color: '#4ade80' },
+];
+
+const MONTHS      = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+const YEAR        = 2026;
+const MIN_TARGET  = 5;
+const MAX_TARGET  = 6;
+const COMPLETE_STATUSES = ['complete'];
+
+// Timestamp boundaries for each month of 2026 (UTC)
+function monthBounds(year, month) { // month 0-indexed
+  const start = Date.UTC(year, month, 1);
+  const end   = Date.UTC(year, month + 1, 1) - 1;
+  return { start, end };
+}
+
+// ─────────────────────────────────────────────
+// API KEY MANAGEMENT
+// ─────────────────────────────────────────────
+function getApiKey() {
+  // 1) hardcoded (fill in before deploying)
+  const HARDCODED = '';
+  if (HARDCODED) return HARDCODED;
+  // 2) localStorage
+  return localStorage.getItem('mino_cu_key') || '';
+}
+
+function saveKeyAndLoad() {
+  const val = document.getElementById('api-key-input').value.trim();
+  if (!val) return alert('Insere a API Key primeiro.');
+  localStorage.setItem('mino_cu_key', val);
+  document.getElementById('setup-banner').style.display = 'none';
+  loadDashboard();
+}
+
+// ─────────────────────────────────────────────
+// FETCH HELPERS
+// ─────────────────────────────────────────────
+async function cuFetch(path) {
+  const key = getApiKey();
+  const res = await fetch(`https://api.clickup.com/api/v2${path}`, {
+    headers: { Authorization: key, 'Content-Type': 'application/json' }
+  });
+  if (!res.ok) throw new Error(`ClickUp API error ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+// Get all tasks for an assignee filtered by date & status
+// Uses /team/{teamId}/task with filtering
+async function fetchTasksForArtist(artistId) {
+  const yearStart = Date.UTC(YEAR, 0, 1);
+  const yearEnd   = Date.UTC(YEAR, 11, 31, 23, 59, 59);
+  let page = 0, allTasks = [];
+
+  while (true) {
+    // Build query
+    const params = new URLSearchParams({
+      assignees:         artistId,
+      statuses:          'complete',
+      date_updated_gt:   yearStart - 1,
+      date_updated_lt:   yearEnd + 1,
+      include_closed:    'true',
+      page:              page,
+      order_by:          'updated',
+      reverse:           'true',
+    });
+
+    let data;
+    try {
+      data = await cuFetch(`/team/${WORKSPACE_ID}/task?${params}`);
+    } catch(e) {
+      // Fallback: try without date filters if permissions issue
+      if (page === 0) throw e;
+      break;
+    }
+
+    const tasks = data.tasks || [];
+    allTasks = allTasks.concat(tasks);
+    if (tasks.length < 100) break;
+    page++;
+    if (page > 10) break; // safety
+  }
+
+  return allTasks;
+}
+
+// ─────────────────────────────────────────────
+// DATA PROCESSING
+// ─────────────────────────────────────────────
+function taskMonth(task) {
+  // Use date_updated as proxy for completion date
+  const ts = parseInt(task.date_updated || task.date_closed || 0);
+  const d = new Date(ts);
+  if (d.getFullYear() !== YEAR) return -1;
+  return d.getMonth(); // 0-indexed
+}
+
+async function buildData() {
+  const matrix = {}; // { artistName: [0,0,...] 12 months }
+  ARTISTS.forEach(a => { matrix[a.name] = new Array(12).fill(0); });
+
+  for (const artist of ARTISTS) {
+    const tasks = await fetchTasksForArtist(artist.id);
+    for (const t of tasks) {
+      // Confirm status is complete
+      const status = (t.status?.status || t.status || '').toLowerCase();
+      if (!COMPLETE_STATUSES.includes(status)) continue;
+      const m = taskMonth(t);
+      if (m >= 0 && m <= 11) {
+        matrix[artist.name][m]++;
+      }
+    }
+  }
+  return matrix;
+}
+
+// ─────────────────────────────────────────────
+// RENDER
+// ─────────────────────────────────────────────
+let chartInstance = null;
+
+function renderKPIs(matrix) {
+  const currentMonth = new Date().getFullYear() === YEAR ? new Date().getMonth() : 11;
+  const monthsElapsed = currentMonth + 1;
+  const grid = document.getElementById('kpi-grid');
+  grid.innerHTML = '';
+
+  ARTISTS.forEach((a, i) => {
+    const counts = matrix[a.name];
+    const total  = counts.slice(0, monthsElapsed).reduce((s, v) => s + v, 0);
+    const avg    = (total / monthsElapsed).toFixed(1);
+    const onTarget = parseFloat(avg) >= MIN_TARGET;
+    const thisMonth = counts[currentMonth];
+
+    const card = document.createElement('div');
+    card.className = 'kpi';
+    card.style.setProperty('--c', a.color);
+    card.innerHTML = `
+      <div class="kpi-label">Artista</div>
+      <div class="kpi-name" title="${a.name}">${a.short}</div>
+      <div class="kpi-avg ${onTarget ? 'on-target' : 'off-target'}">${avg}</div>
+      <div class="kpi-sub">média/mês</div>
+      <div class="kpi-total">${total} total · ${thisMonth} este mês</div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+function renderChart(matrix) {
+  const currentMonth = new Date().getFullYear() === YEAR ? new Date().getMonth() : 11;
+  const labels = MONTHS.slice(0, currentMonth + 1);
+
+  const datasets = ARTISTS.map(a => ({
+    label: a.short,
+    data: matrix[a.name].slice(0, currentMonth + 1),
+    borderColor: a.color,
+    backgroundColor: a.color + '18',
+    borderWidth: 2.5,
+    pointRadius: 4,
+    pointHoverRadius: 7,
+    pointBackgroundColor: a.color,
+    tension: 0.35,
+    fill: false,
+  }));
+
+  const ctx = document.getElementById('lineChart').getContext('2d');
+  if (chartInstance) chartInstance.destroy();
+
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          labels: {
+            color: '#94a3b8', font: { family: 'DM Mono', size: 11 },
+            usePointStyle: true, pointStyleWidth: 10,
+          }
+        },
+        tooltip: {
+          backgroundColor: '#0e1520',
+          borderColor: '#1a2535',
+          borderWidth: 1,
+          titleColor: '#eaf2ff',
+          bodyColor: '#94a3b8',
+          titleFont: { family: 'Syne', size: 13, weight: '700' },
+          bodyFont: { family: 'DM Mono', size: 11 },
+          padding: 12,
+          callbacks: {
+            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y} imagens`,
+          }
+        },
+        annotation: undefined,
+      },
+      scales: {
+        x: {
+          grid: { color: '#1a2535' },
+          ticks: { color: '#94a3b8', font: { family: 'DM Mono', size: 11 } },
+        },
+        y: {
+          grid: { color: '#1a2535' },
+          ticks: { color: '#94a3b8', font: { family: 'DM Mono', size: 11 } },
+          min: 0,
+        }
+      }
+    },
+    plugins: [{
+      id: 'targetZones',
+      beforeDraw(chart) {
+        const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+        if (!y) return;
+        const y5 = y.getPixelForValue(MIN_TARGET);
+        const y6 = y.getPixelForValue(MAX_TARGET);
+        // Target zone fill
+        ctx.save();
+        ctx.fillStyle = 'rgba(34,230,152,0.05)';
+        ctx.fillRect(left, Math.min(y5, y6), right - left, Math.abs(y5 - y6));
+        // Min line
+        ctx.strokeStyle = '#22e698';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(left, y5); ctx.lineTo(right, y5); ctx.stroke();
+        // Max line
+        ctx.strokeStyle = '#4da8ff';
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(left, y6); ctx.lineTo(right, y6); ctx.stroke();
+        ctx.restore();
+        // Labels
+        ctx.save();
+        ctx.font = '10px DM Mono, monospace';
+        ctx.fillStyle = '#22e698';
+        ctx.fillText('meta mín (5)', right + 6, y5 + 4);
+        ctx.fillStyle = '#4da8ff';
+        ctx.fillText('meta máx (6)', right + 6, y6 + 4);
+        ctx.restore();
+      }
+    }]
+  });
+}
+
+function renderTable(matrix) {
+  const currentMonth = new Date().getFullYear() === YEAR ? new Date().getMonth() : 11;
+  const monthsElapsed = currentMonth + 1;
+  const table = document.getElementById('detail-table');
+
+  let html = '<thead><tr>';
+  html += '<th>Artista</th>';
+  MONTHS.forEach(m => { html += `<th>${m}</th>`; });
+  html += '<th>Total</th><th>Média</th></tr></thead><tbody>';
+
+  ARTISTS.forEach(a => {
+    const counts = matrix[a.name];
+    const total  = counts.slice(0, monthsElapsed).reduce((s, v) => s + v, 0);
+    const avg    = (total / monthsElapsed).toFixed(1);
+    const onTarget = parseFloat(avg) >= MIN_TARGET;
+
+    html += '<tr>';
+    html += `<td><div class="artist-cell"><span class="dot" style="background:${a.color}"></span>${a.name}</div></td>`;
+    MONTHS.forEach((_, i) => {
+      const v = counts[i];
+      if (i > currentMonth) {
+        html += `<td class="cell-future">–</td>`;
+      } else if (v === 0) {
+        html += `<td class="cell-zero">0</td>`;
+      } else if (v >= MIN_TARGET) {
+        html += `<td class="cell-ok">${v}</td>`;
+      } else {
+        html += `<td class="cell-low">${v}</td>`;
+      }
+    });
+    html += `<td class="total-cell">${total}</td>`;
+    html += `<td class="${onTarget ? 'avg-ok' : 'avg-low'}">${avg}</td>`;
+    html += '</tr>';
+  });
+
+  html += '</tbody>';
+  table.innerHTML = html;
+}
+
+// ─────────────────────────────────────────────
+// MAIN
+// ─────────────────────────────────────────────
+async function loadDashboard() {
+  document.getElementById('loading').style.display = 'block';
+  document.getElementById('dashboard').style.display = 'none';
+  document.getElementById('error-msg').style.display = 'none';
+
+  try {
+    const matrix = await buildData();
+
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('dashboard').style.display = 'block';
+
+    renderKPIs(matrix);
+    renderChart(matrix);
+    renderTable(matrix);
+
+    const now = new Date();
+    document.getElementById('ts').textContent =
+      `Actualizado: ${now.toLocaleDateString('pt-PT')} ${now.toLocaleTimeString('pt-PT', { hour:'2-digit', minute:'2-digit' })}`;
+
+  } catch (err) {
+    document.getElementById('loading').style.display = 'none';
+    const errEl = document.getElementById('error-msg');
+    errEl.style.display = 'block';
+    errEl.textContent = `Erro ao carregar dados: ${err.message}. Verifica a tua API Key e tenta novamente.`;
+
+    // Show setup if auth error
+    if (err.message.includes('401') || err.message.includes('403') || !getApiKey()) {
+      document.getElementById('setup-banner').style.display = 'block';
+    }
+  }
+}
+
+// ─────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────
+(function init() {
+  const key = getApiKey();
+  if (!key) {
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('setup-banner').style.display = 'block';
+  } else {
+    loadDashboard();
+  }
+})();
+</script>
+</body>
+</html>
